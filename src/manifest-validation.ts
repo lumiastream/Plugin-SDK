@@ -138,6 +138,33 @@ function validateTranslations(value: unknown): string[] {
   return errors;
 }
 
+function validatePrefixedAcceptedVariables(pluginId: string, value: unknown, path: string): string[] {
+  const errors: string[] = [];
+  if (value === undefined) {
+    return errors;
+  }
+
+  const normalizedPluginId = pluginId.trim().toLowerCase();
+  const requiredPrefix = `${normalizedPluginId}_`;
+  if (!Array.isArray(value)) {
+    return [`${path} must be an array of strings prefixed with "${requiredPrefix}"`];
+  }
+
+  value.forEach((entry, index) => {
+    if (!isNonEmptyString(entry)) {
+      errors.push(`${path}[${index}] must be a non-empty string`);
+      return;
+    }
+
+    const normalizedEntry = entry.trim().toLowerCase();
+    if (!normalizedEntry.startsWith(requiredPrefix)) {
+      errors.push(`${path}[${index}] must start with "${requiredPrefix}" (unprefixed values are ignored by Lumia)`);
+    }
+  });
+
+  return errors;
+}
+
 /**
  * Perform lightweight validation on a plugin manifest definition.
  * Returns an array of error strings. An empty array indicates the
@@ -166,6 +193,10 @@ export function validatePluginManifest(manifest: PartialManifest | null | undefi
     }
   }
 
+  if (manifest.isolation !== undefined && manifest.isolation !== "shared" && manifest.isolation !== "process") {
+    errors.push('Manifest isolation must be "shared" or "process" when provided');
+  }
+
   const category = manifest.category;
   if (!category || (typeof category !== "string" && !Array.isArray(category))) {
     errors.push("Manifest must declare a category string");
@@ -191,6 +222,18 @@ export function validatePluginManifest(manifest: PartialManifest | null | undefi
     if (config.hasChatterProfileUrl !== undefined) {
       errors.push('config.hasChatterProfileUrl is no longer supported. Use config.modcommandOptions with "profile" instead.');
     }
+    if (config.hasSongRequests !== undefined && typeof config.hasSongRequests !== "boolean") {
+      errors.push("config.hasSongRequests must be a boolean when provided");
+    }
+    if (config.songRequest !== undefined && !isPlainObject(config.songRequest)) {
+      errors.push("config.songRequest must be an object when provided");
+    }
+    if (config.hasTtsVoices !== undefined && typeof config.hasTtsVoices !== "boolean") {
+      errors.push("config.hasTtsVoices must be a boolean when provided");
+    }
+    if (config.ttsVoiceSource !== undefined && !isPlainObject(config.ttsVoiceSource)) {
+      errors.push("config.ttsVoiceSource must be an object when provided");
+    }
     if (config.chatbot !== undefined) {
       errors.push("config.chatbot is no longer supported. Use config.hasChatbot (boolean).");
     }
@@ -199,6 +242,20 @@ export function validatePluginManifest(manifest: PartialManifest | null | undefi
     }
     if (config.translations !== undefined) {
       errors.push(...validateTranslations(config.translations));
+    }
+    if (isNonEmptyString(id) && Array.isArray(config.actions)) {
+      config.actions.forEach((action, index) => {
+        if (!isPlainObject(action)) {
+          return;
+        }
+        errors.push(
+          ...validatePrefixedAcceptedVariables(
+            id,
+            action.acceptedVariables,
+            `config.actions[${index}].acceptedVariables`,
+          ),
+        );
+      });
     }
   }
 

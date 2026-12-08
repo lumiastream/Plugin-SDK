@@ -12,6 +12,11 @@ Property support is not identical between settings and actions:
 - Both settings and action fields support freeform select input via `allowTyping`.
 - Action fields support runtime-oriented options such as `allowVariables`.
 
+Easy-to-miss settings-only structured types:
+- `named_map` - best when users should define labeled entries such as `name -> URL`, `name -> file`, or `name -> selector`
+- `json` - best when the value is inherently structured and should be edited as JSON
+- `roi` - best when the value is a rectangular region with `x/y/width/height`
+
 ## Supported Field Types
 
 ### Text Input Types
@@ -114,6 +119,26 @@ Multi-line text input with optional variable support (set `allowVariables: true`
 - `validation.pattern` - Regex pattern for validation
 - `validation.minLength` - Minimum character length (settings)
 - `validation.maxLength` - Maximum character length (settings)
+- `allowVariables` - Enable template variables for action fields
+
+---
+
+### Date/Time Types
+
+#### `datetime`
+Native local date/time picker.
+
+```json
+{
+  "key": "publishAt",
+  "label": "Publish At",
+  "type": "datetime",
+  "defaultValue": "2026-03-01T15:30"
+}
+```
+
+**Properties:**
+- Returns a local datetime string in `YYYY-MM-DDTHH:mm` format
 - `allowVariables` - Enable template variables for action fields
 
 ---
@@ -243,14 +268,14 @@ Boolean checkbox input.
 
 ---
 
-#### `switch` / `toggle`
-Toggle switch for boolean values (`toggle` in settings, `switch` in actions).
+#### `toggle`
+Boolean toggle control.
 
 ```json
 {
   "key": "autoStart",
   "label": "Auto Start",
-  "type": "switch",
+  "type": "toggle",
   "defaultValue": false,
   "helperText": "Automatically start on load"
 }
@@ -258,7 +283,6 @@ Toggle switch for boolean values (`toggle` in settings, `switch` in actions).
 
 **Properties:**
 - Accepts boolean values (`true`/`false`)
-- Use `toggle` for settings and `switch` for actions
 
 ---
 
@@ -302,6 +326,27 @@ File path input with file browser dialog.
 
 ---
 
+#### `media`
+Media path input with a picker dialog for local files or remote URLs.
+
+```json
+{
+  "key": "postMedia",
+  "label": "Media",
+  "type": "media",
+  "helperText": "Choose a local file or paste a remote URL"
+}
+```
+
+**Properties:**
+- Opens a media picker dialog with local-file and URL tabs
+- Returns a single string value
+- Local selections return an absolute file path string
+- Remote selections return the entered URL string
+- `allowVariables` - Enable template variable insertion for action fields
+
+---
+
 #### `named_map` (settings only)
 Name-to-value map editor. Users can add multiple rows, where each row has:
 - `name` (unique key by default)
@@ -318,7 +363,7 @@ Name-to-value map editor. Users can add multiple rows, where each row has:
 ```
 
 **Properties:**
-- `valueType` - Row value input type (`text`, `number`, `select`, `checkbox`/`switch`/`toggle`, `file`, `json`)
+- `valueType` - Row value input type (`text`, `datetime`, `number`, `select`, `checkbox`/`toggle`, `file`, `json`)
 - `valueField` - Optional full field config override for the row value editor (`label`, `placeholder`, `options`, `rows`, etc.)
 - `nameKey` / `valueKey` - Customize serialized payload keys
 - `outputMode` - Store as `array` (default) or `object`/`map`
@@ -388,13 +433,15 @@ Structured region-of-interest editor for screen detection coordinates.
 | `url` | ✅ | ✅ | With `allowVariables` | auto | URL validation |
 | `password` | ✅ | ❌ | ❌ | pattern, length (settings) | Hidden characters |
 | `textarea` | ✅ | ✅ | With `allowVariables` | pattern, length (settings) | Multi-line, rows configurable |
+| `datetime` | ✅ | ✅ | With `allowVariables` | - | Native datetime picker (`YYYY-MM-DDTHH:mm`) |
 | `number` | ✅ | ✅ | With `allowVariables` | min, max | Numeric input (`min`/`max` top-level on actions) |
 | `slider` | ✅ | ✅ | ❌ | min, max | Visual slider (`min`/`max`/`step` top-level on actions) |
 | `select` | ✅ | ✅ | With `allowVariables` | - | Dropdown, supports `allowTyping`; set `multiple: true` for multi-value; supports `dynamicOptions` |
 | `checkbox` | ✅ | ✅ | ❌ | - | Boolean checkbox |
-| `switch`/`toggle` | ✅ | ✅ | ❌ | - | `toggle` in settings, `switch` in actions |
+| `toggle` | ✅ | ✅ | ❌ | - | Boolean toggle control |
 | `color` | ✅ | ✅ | ❌ | - | Color picker |
 | `file` | ✅ | ✅ | With `allowVariables` | - | File browser |
+| `media` | ✅ | ✅ | With `allowVariables` on actions | - | Media picker (local file or URL) |
 | `named_map` | ✅ | ❌ | ❌ | Row-level required checks + duplicate-name checks | Name-to-value map |
 | `json` | ✅ | ❌ | ❌ | JSON parse | Structured object/array editor |
 | `roi` | ✅ | ❌ | ❌ | ROI shape + numeric bounds | Region-of-interest editor |
@@ -616,11 +663,59 @@ In this example:
   "max": 100,                  // Optional: Numeric and slider style fields
   "step": 1,                   // Optional: Slider/number increment
   "options": [],               // Optional: Select fields
+  "hidden": false,             // Optional: Do not render this field in the action editor
+  "visibleIf": {               // Optional: Conditional visibility
+    "key": "target",
+    "equals": ["brand", "light"]
+  },
   "validation": {              // Optional
     "pattern": "^[a-z]+$",
     "min": 0,
     "max": 100
   }
+}
+```
+
+`visibleIf` on action fields uses the same syntax and match rules as settings `visibleIf` (see above), except that `visibleIf.key` refers to another field of the **same action**. The comparison uses the value the user currently sees in that field, so a controlling field that still shows its `defaultValue` counts as having that value.
+
+Hidden fields keep whatever value they hold; the action payload still includes them. Treat them as "not applicable" in your `actions()` handler based on the controlling field.
+
+#### Example: Target-dependent fields
+
+Show `brand` only when the target is a brand or an individual light, and `light` only for an individual light:
+
+```json
+{
+  "type": "set_light_color",
+  "label": "Set Light Color",
+  "fields": [
+    {
+      "key": "target",
+      "label": "Target",
+      "type": "select",
+      "defaultValue": "all",
+      "options": [
+        { "label": "All Lights", "value": "all" },
+        { "label": "Brand", "value": "brand" },
+        { "label": "Individual Light", "value": "light" }
+      ]
+    },
+    {
+      "key": "brand",
+      "label": "Brand",
+      "type": "select",
+      "dynamicOptions": true,
+      "visibleIf": { "key": "target", "equals": ["brand", "light"] }
+    },
+    {
+      "key": "light",
+      "label": "Light",
+      "type": "select",
+      "dynamicOptions": true,
+      "visibleIf": { "key": "target", "equals": "light" }
+    },
+    { "key": "color", "label": "Color", "type": "color", "defaultValue": "#ff0000" }
+  ]
 }
 ```
 
@@ -712,7 +807,7 @@ Settings fields do not expose variable insertion in the UI.
     {
       "key": "playSound",
       "label": "Play Sound",
-      "type": "switch",
+      "type": "toggle",
       "defaultValue": true
     },
     {
@@ -725,21 +820,17 @@ Settings fields do not expose variable insertion in the UI.
 }
 ```
 
-## Best Practices
+## Common Gotchas
 
-1. **Use appropriate types**: Choose the most specific field type for your data (e.g., `email` instead of `text` for email addresses).
-
-2. **Provide defaults**: Set sensible `defaultValue` properties to improve user experience.
-
-3. **Add validation**: Use validation rules to prevent user errors early.
-
-4. **Write helpful text**: Use `helperText` to guide users on what to enter.
-
-5. **Consider UX**: Use `slider` for ranges, `select` for limited choices, and `textarea` for long text.
-
-6. **Variable support**: Leverage variable substitution in text fields for dynamic content.
-
-7. **Consistent naming**: Use clear, descriptive `key` names (e.g., `apiKey`, `webhookUrl`, `backgroundColor`).
+- **Use `toggle` for boolean fields**: This is the canonical plugin field type for toggle-style boolean inputs.
+- **`allowVariables` is opt-in**: Variables are not enabled by default on any field, including `select` with `allowTyping`. You must set `allowVariables: true` explicitly on each action field that needs it.
+- **Settings don't support `allowVariables`**: Variable insertion is only available on action fields, not `config.settings`.
+- **`password` is settings-only**: The `password` type is not available in action fields.
+- **`named_map`, `json`, `roi` are settings-only**: These structured types are not available in action fields.
+- **`min`/`max` location differs**: For action fields, use top-level `min`/`max`; for settings fields, use `validation.min`/`validation.max`. Both are accepted but the canonical location differs.
+- **`multiple: true` changes the value shape**: When `multiple` is enabled on `select`, the stored value is always an array even if one item is selected. Set `defaultValue` to an array accordingly.
+- **`dynamicOptions` requires a runtime call**: Declaring `dynamicOptions: true` on a field does nothing on its own — your plugin must call `lumia.updateActionFieldOptions(...)` or `lumia.updateSettingsFieldOptions(...)` to populate the options.
+- **`visibleIf` only affects rendering**: A field hidden by `visibleIf` (or `hidden: true`) is still part of the saved action value. Do not rely on it being absent from the payload — check the controlling field instead.
 
 ## See Also
 

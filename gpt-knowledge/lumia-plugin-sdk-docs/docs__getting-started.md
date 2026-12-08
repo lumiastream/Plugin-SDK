@@ -8,6 +8,8 @@ This guide walks you through creating your first Lumia Stream plugin from scratc
 - Basic understanding of JavaScript
 - The Lumia Stream desktop app for local testing
 
+> **Runtime constraint:** Lumia plugins run in a Node.js process, not a browser. Avoid browser globals (`window`, `document`, `localStorage`, `XMLHttpRequest`) and browser-only packages — see [What Does Not Work](#what-does-not-work-browser-apis) below for details.
+
 ## SDK CLI Helpers
 
 The repository ships simple helpers so you can bootstrap and package plugins without writing scripts yourself:
@@ -137,6 +139,41 @@ Plugins run in an isolated **Node.js** process (not a browser). Use `require()` 
 - Most npm packages that target Node
 - Global `fetch` (Node 18+), including `AbortController`
 
+### Polling + Fetch Safety (Important)
+
+If your plugin polls APIs, do not run raw unbounded `fetch` calls inside that loop.
+
+- Wrap every polling-path request in a timeout.
+- Keep one in-flight refresh lock, but always clear it in `finally`.
+- Add stale-lock recovery so one hung request cannot block polling forever.
+
+Example:
+
+```js
+if (this._refreshPromise) {
+  const elapsed = Date.now() - this._refreshStartedAt;
+  if (elapsed < 60000) return this._refreshPromise;
+  this._refreshPromise = null; // stale lock recovery
+}
+
+this._refreshStartedAt = Date.now();
+this._refreshPromise = (async () => {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      return await response.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+  } finally {
+    this._refreshPromise = null;
+    this._refreshStartedAt = 0;
+  }
+})();
+```
+
 ### What Does Not Work (Browser APIs)
 
 The runtime does **not** provide a DOM or browser globals. Avoid packages that require:
@@ -169,6 +206,8 @@ If your plugin is a lights integration, implement these runtime hooks as needed:
 - `searchPlugs()` to discover plugs/accessories for auth UI selection
 - `addPlug(data)` for manual plug add flows
 - `onPlugChange(config)` to apply plug on/off updates
+- `searchKeylights()` / `addKeylight(data)` to discover or add white key lights (brightness + colour temperature) for auth UI selection
+- `onKeylightChange(config)` to apply `{ on, brightness, temperature }` key light updates
 
 When Studio themes trigger your plugin, the selected theme value is available in `config.rawConfig.theme` inside `onLightChange`.
 
@@ -423,6 +462,8 @@ Recommended plugin->overlay bridge:
 
 Use `extraSettings` for overlay payload values. Use `dynamic` only when you need alert variation matching.
 
+Keep global variables focused on durable state. Avoid writing request/action-specific data as globals; pass action outputs via `acceptedVariables` / `newlyPassedVariables` and alert payloads via `extraSettings` so plugin variables do not become overloaded.
+
 Overlay docs: https://dev.lumiastream.com/docs/custom-overlays/custom-overlays-documentation  
 Overlay assistant: https://chatgpt.com/g/g-6760d2a59b048191b17812250884971b-lumia-custom-overlays-assistant
 
@@ -479,7 +520,13 @@ async function fetchWithBackoff(url) {
 }
 ```
 
-If repeated failures occur, keep the plugin offline until the next load or a settings update to avoid rapid reconnect loops.
+Connection reliability checklist for polling/integration plugins:
+
+- Implement an explicit `disconnect()` flow that clears intervals/timeouts, closes sockets, and calls `await this.lumia.updateConnection(false)`.
+- Retry with capped exponential backoff (for example `1s -> 2s -> 4s -> 8s -> 16s`) and stop after a small fixed retry budget (typically 3-5 attempts).
+- When retries are exhausted, keep the plugin marked as disconnected and stop polling.
+- Resume only on an explicit reconnect trigger (plugin load, relevant settings change, or a manual connect action).
+- Do not run continuous polling loops while disconnected unless the upstream integration explicitly requires it and the poll rate is safely bounded.
 
 ### Event-Based Plugins
 
@@ -523,3 +570,71 @@ export default class EventPlugin extends Plugin {
 - Explore the [examples](../examples/) for implementation ideas (e.g., `weather`, and the more advanced `rumble` sample)
 - Dive into the [manifest guide](./manifest-guide.md) for advanced configuration options
 - Join the [Lumia Stream community](https://lumiastream.com/discord) for support and feedback
+
+## AI / IDE Skills Support (Optional)
+
+Use the built-in skill files if you develop plugins with Claude Code, GitHub Copilot, Gemini CLI, Cursor, or Codex Desktop. Skills give your AI assistant full context about the Lumia Plugin SDK so it can validate, build, and debug plugins without manual prompting.
+
+### Easy Install (Recommended)
+
+Install all supported skills (Claude + Copilot + Gemini + Cursor + Codex):
+
+```bash
+npx lumia-plugin skills --target /path/to/your-plugin
+```
+
+Install one specific tool:
+
+```bash
+npx lumia-plugin skills claude --target /path/to/your-plugin
+npx lumia-plugin skills copilot --target /path/to/your-plugin
+npx lumia-plugin skills gemini --target /path/to/your-plugin
+npx lumia-plugin skills cursor --target /path/to/your-plugin
+npx lumia-plugin skills codex
+```
+
+Optional Codex home override:
+
+```bash
+npx lumia-plugin skills codex --codex-home "$CODEX_HOME"
+```
+
+List available skill bundles:
+
+```bash
+npx lumia-plugin skills list
+```
+
+### Codex Desktop: Enable And Use
+
+Codex skill files install to `$CODEX_HOME/skills` (or `~/.codex/skills` when `CODEX_HOME` is not set).
+
+1. Install Codex skill files:
+```bash
+npx lumia-plugin skills codex
+```
+2. Restart Codex Desktop (or open a new thread).
+3. Invoke the skill in your prompt:
+```text
+$lumia-plugin-codex-skill
+```
+4. Example:
+```text
+Use $lumia-plugin-codex-skill to validate my plugin manifest and hooks before packaging.
+```
+
+### Updating Later (No Full Redownload)
+
+Run the same command again to update to latest skill files:
+
+```bash
+npx lumia-plugin skills --target /path/to/your-plugin
+```
+
+Tool-specific updates:
+
+```bash
+npx lumia-plugin skills --tools claude,copilot,gemini,cursor --target /path/to/your-plugin
+npx lumia-plugin skills codex
+npx lumia-plugin skills codex --codex-home "$CODEX_HOME"
+```

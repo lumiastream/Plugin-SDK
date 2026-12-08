@@ -47,6 +47,29 @@ The `manifest.json` file is the heart of your Lumia Stream plugin. It defines me
 - **`icon`** (string): Plugin icon filename (PNG recommended).
 - **`changelog`** (string): Markdown changelog content or a relative path to a `.md` file in the plugin package.
 - **`bundle`** (object): Optional install-time bundle for commands and overlays.
+- **`isolation`** (`"shared"` | `"process"`): How Lumia runs the plugin. See [Runtime Isolation](#runtime-isolation).
+
+### Runtime Isolation
+
+By default Lumia runs each plugin in its own worker thread inside one shared plugin host process. A plugin idles at roughly 10–15 MB instead of the ~90 MB a dedicated Node process costs. Each worker has its own heap limit, so a crash, an uncaught error, `process.exit()`, or a runaway heap stops only that plugin.
+
+Lumia moves a plugin into its own dedicated process automatically when either of these is true:
+
+- the plugin ships a native addon (any `.node` file, e.g. `node-hid`, `serialport`, a vendor SDK), or
+- the entry file uses `this.lumia.acquireSharedNoble()` / `@abandonware/noble` for Bluetooth.
+
+A crash inside native code would otherwise take every shared plugin down with it.
+
+Set `isolation` only to override that detection:
+
+```json
+{
+	"isolation": "process"
+}
+```
+
+- `"process"`: always run in a dedicated process. Use this when native code is loaded some other way (downloaded at runtime, required from outside the plugin folder) or when the plugin relies on process-wide state such as `process.chdir()` or signal handlers.
+- `"shared"`: always run in the shared host, even if a `.node` file is present. Only use this if every native addon you load is safe to load in a worker (context-aware / N-API).
 
 ### Bundle Content (Optional)
 
@@ -63,7 +86,10 @@ Use `bundle` when you want a plugin to install ready-made commands or overlays a
 	"category": "utilities",
 	"config": { "settings": [] },
 	"bundle": {
-		"commands": ["bundle/commands/hype_command.lumia", "bundle/commands/wow_command.lumia"],
+		"commands": [
+			"bundle/commands/hype_command.lumia",
+			"bundle/commands/wow_command.lumia"
+		],
 		"overlays": ["overlay-marketplace-upload-id", "another-overlay-upload-id"]
 	}
 }
@@ -159,8 +185,18 @@ If your plugin provides plug/accessory control, add a `config.plugs` block so th
 				"buttonLabel": "Add plug",
 				"helperText": "Enter details for a plug",
 				"fields": [
-					{ "key": "name", "label": "Alias Name", "type": "text", "required": true },
-					{ "key": "mac", "label": "MAC Address", "type": "text", "required": true },
+					{
+						"key": "name",
+						"label": "Alias Name",
+						"type": "text",
+						"required": true
+					},
+					{
+						"key": "mac",
+						"label": "MAC Address",
+						"type": "text",
+						"required": true
+					},
 					{ "key": "model", "label": "Model (optional)", "type": "text" }
 				]
 			},
@@ -181,6 +217,40 @@ Runtime hooks for plugs/accessories:
 - Implement `onPlugChange` to receive runtime state updates (`state: true/false`) for selected plugs.
 
 Note: Selection and persistence are handled by the PluginAuth UI; plugins should not call `registerAccessories`/`updateChosenAccessories`.
+
+### Key lights configuration (optional for white key light integrations)
+
+Key lights are white streaming lights with brightness and colour temperature but no RGB (Elgato Key Light, Logitech Litra, …). Declare them with a `config.keylights` block, which takes exactly the same shape as `config.plugs`. Lumia then shows them in the Control Center **Keylights** panel, in accessory actions with brightness + temperature sliders, and in default states — the same treatment as Elgato Key Lights — instead of the RGB light picker.
+
+```json
+{
+	"id": "my_keylight_plugin",
+	"name": "My Key Lights",
+	"category": "keylight",
+	"config": {
+		"settings": [],
+		"keylights": {
+			"search": {
+				"buttonLabel": "Find key lights",
+				"helperText": "Runs your searchKeylights hook"
+			},
+			"displayFields": [
+				{ "key": "name", "label": "Name" },
+				{ "key": "model", "label": "Model", "fallback": "Unknown model" }
+			],
+			"emptyStateText": "No key lights yet. Plug one in and search."
+		}
+	}
+}
+```
+
+Runtime hooks for key lights:
+
+- Implement `searchKeylights` to return an array of discovered key lights for the UI to save. Each entry may carry an initial `state: { on, brightness, temperature }`.
+- Implement `addKeylight` / `removeKeylight` for manual add and remove flows and return the updated array.
+- Implement `onKeylightChange` to receive `{ brand, keylights, state: { on?, brightness?, temperature? }, rawConfig }`. Only the changed fields are present in `state`; `brightness` is 0–100 and `temperature` is kelvin.
+
+A device with both a white key light and an RGB strip (for example a Litra Beam LX) can declare `keylights` and `lights` in the same manifest and implement both hook families.
 
 ### Studio Theme Configuration (optional for lights plugins)
 
@@ -342,19 +412,103 @@ For complete behavior details (including `visibleIf`, fallback rules, and shorth
 
 Avoid adding settings that exist only for testing or debugging. Keep settings user-facing and essential.
 
+### Tutorials (`settings_tutorial` & `actions_tutorial`)
+
 If you provide `settings_tutorial` (markdown or a relative `.md` file path), it renders as a setup guide in the auth screen.
 
 To provide a tutorial that is specific to actions, use `actions_tutorial` (markdown or a relative `.md` file path). When present, it renders in the Actions editor.
 
-Populate both tutorials with clear, step-by-step instructions that a first-time user can follow without guesswork.
+Populate both tutorials with clear, step-by-step instructions that a first-time user can follow without guesswork. Prefer the relative-file form (`"settings_tutorial": "./settings_tutorial.md"`) for anything longer than a few paragraphs — the file ships inside your plugin package and keeps `manifest.json` readable.
+
+From Lumia Stream 9.2, tutorials render in a full reader: users can open the tutorial in its own window (pinnable on top of other apps), switch between dark and light reading backgrounds, resize text, toggle line wrapping and line numbers in code, and navigate long guides from an auto-generated table of contents. Do not compress a guide to fit a sidebar — complete, detailed, step-by-step tutorials are encouraged, including full source files inline.
+
+#### Headings become navigation
+
+`##` and `###` headings build the table of contents in the tutorial window, and scrolling highlights the current section. Structure long tutorials as a short intro followed by numbered step headings:
+
+```md
+## Set up your device
+
+### 1. Install the firmware
+### 2. Join it to Wi-Fi
+### 3. Add it in Lumia
+```
+
+#### Code blocks
+
+Fenced code blocks render as cards with an automatic **Copy** button and syntax highlighting. Set the fence language to enable highlighting. Supported languages: `ini`, `cpp`, `c`, `bash`, `javascript`, `typescript`, `json`, `yaml`, `xml`/`html`, `css`, `python`, plus aliases (`arduino` → `cpp`, `toml`/`conf` → `ini`, `sh`/`zsh` → `bash`).
+
+Name a file by adding `title="relative/path.ext"` to the fence info string:
+
+````md
+```ini title="platformio.ini"
+[env:esp32dev]
+platform = espressif32
+```
+````
+
+- The value **must be wrapped in double quotes** — `title=platformio.ini` without quotes is silently ignored.
+- Titled blocks show a filename chip in the card header and get a per-file **Download** button.
+- When a tutorial contains titled blocks, the reader adds a **Download project files** button that zips every titled block using its path (`title="src/main.cpp"` creates a `src/` folder in the zip). Give each file of a multi-file project a titled fence with its real relative path and users can download a ready-to-open project.
+
+This makes "flash this firmware" or "run this script" plugins practical: embed the complete, buildable source files in the tutorial and users copy or download them without leaving Lumia. Long listings (a few hundred lines) are fine — code cards scroll internally instead of stretching the page.
+
+#### Section separator caveat
+
+Lines consisting of `---` are treated as tutorial section separators wherever they appear — **including inside code fences**. Do not put `---` lines in code samples (YAML document markers, ini dividers); restructure the sample instead.
 
 Tutorials can include local images bundled with the plugin. Reference them with a relative path and they will resolve from the plugin root at runtime:
 
 ```md
 ### Setup
+
 ![API Key](clickup_tutorial_api_key.jpg)
 ![List ID](clickup_tutorial_list_id.jpg)
 ```
+
+Tutorials can also embed playable media directly in markdown-supported HTML tags.
+
+#### Tutorial Media Embeds
+
+Use raw HTML tags inside `settings_tutorial` or `actions_tutorial` for embedded media:
+
+```md
+### Video Walkthrough
+
+<iframe
+  width="100%"
+  height="315"
+  src="https://www.youtube.com/watch?v=VCd0kYWLvMQ"
+  title="Setup walkthrough"
+  frameborder="0"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowfullscreen
+></iframe>
+```
+
+```md
+### Local Video
+
+<video controls preload="metadata">
+  <source src="./setup-demo.mp4" type="video/mp4" />
+</video>
+```
+
+```md
+### Audio Instructions
+
+<audio controls preload="metadata">
+  <source src="./voiceover.mp3" type="audio/mpeg" />
+</audio>
+```
+
+Media behavior and safety rules:
+
+- `iframe` embeds are restricted to YouTube (`youtube.com`, `m.youtube.com`, `youtu.be`).
+- YouTube watch/share URLs are normalized to embed URLs automatically.
+- `video`, `audio`, and `source` `src` values allow `http`, `https`, `file`, `blob`, and `data:audio/*` / `data:video/*`.
+- Relative media paths are resolved from the plugin root, so include those files in your plugin package.
+- Keep a plain fallback link near embeds so users can still open media externally if playback is blocked on their system.
 
 ### Plugin Translations
 
@@ -489,6 +643,83 @@ Notes:
 - `scopes` are provider-specific. When set, they are sent to Lumia's OAuth service as a comma-separated list.
 - Tokens are stored into your plugin settings using the `tokenKeys` mapping and are available via `this.settings` in your plugin.
 
+### Custom Auth Display (PluginAuth Embedded UI)
+
+If your plugin needs a custom setup flow (for example, patching fixtures or testing hardware output), you can render your own HTML/CSS/JS inside PluginAuth.
+
+Manifest shape:
+
+```json
+{
+	"config": {
+		"custom_auth_display": {
+			"entry": "./auth/index.html",
+			"autoAutoOpen": true,
+			"authButtonLabel": "Open Device Setup",
+			"title": "Device Setup"
+		}
+	}
+}
+```
+
+Field behavior:
+
+- `entry` (required): relative path to your HTML file from plugin root.
+- `title` (required): modal title shown in PluginAuth.
+- `autoAutoOpen` (optional boolean): auto-opens the modal when PluginAuth loads.
+- `authButtonLabel` (optional string): label for the manual open button in PluginAuth.
+
+Runtime hooks:
+
+- `onCustomAuthDisplaySignal(config)` receives generic signals from your embedded page.
+- `onCustomAuthDisplayClose(config)` runs when the modal closes.
+
+In your embedded page, Lumia injects `window.customAuthDisplay`:
+
+- `window.customAuthDisplay.signal(type, payload)` sends a generic signal to `onCustomAuthDisplaySignal`.
+- `window.customAuthDisplay.close(reason?)` closes the modal and triggers `onCustomAuthDisplayClose`.
+- `window.customAuthDisplay.signal('close')` is also supported as a close mode.
+
+#### Lumia PluginAuth Styling Standards (Recommended)
+
+To keep custom auth pages visually consistent with Lumia Stream, use Lumia's base theme colors and component conventions.
+
+Suggested palette:
+
+```css
+:root {
+	--background: #191743;
+	--containerbackground: #1f1f3a;
+	--cardbackground: #15142b;
+	--cardborder: #393853;
+	--primary: #ff4076;
+	--secondary: #535395;
+	--white: #ffffff;
+	--white2: #cac9d5;
+	--success: #5dda6c;
+	--warning: #dcc984;
+	--error: #fd5454;
+	--transwhite: rgba(255, 255, 255, 0.05);
+}
+```
+
+Suggested component rules:
+
+- Font: `Roboto, sans-serif`.
+- Cards/panels: radius `16px`, border `1px solid #393853`, dark panel fill (`#1f1f3a`/`#15142b`).
+- Inputs/selects/textareas:
+  - border `1px solid #393853`
+  - background `rgba(255,255,255,0.05)` or `#1f1f3a`
+  - text `#ffffff`, secondary/help text `#cac9d5`
+  - focus border `#cac9d5` (or `#ff4076` for primary emphasis)
+- Buttons:
+  - primary actions use `#ff4076` tint + stronger accent border
+  - secondary actions use neutral dark fill + subtle border/hover
+  - status actions use `#5dda6c`, `#dcc984`, `#fd5454` tinted variants
+- Spacing: use `8px` scale (`8/12/16/24`) for consistent density.
+
+For AI-assisted UI generation, include these tokens and rules in your prompt so generated custom auth pages match Lumia out of the box.
+
 ### Native chatbot support
 
 If your plugin can post chat messages on its own platform, declare chatbot support in the manifest:
@@ -536,73 +767,79 @@ Allowed values are:
 
 When declared, Lumia routes these commands to `modCommand(type, value)` in your plugin runtime.
 
-#### Setting Types
+### Heart rate source support
 
-- **`text`** - Single-line text input
-- **`password`** - Password input (hidden text)
-- **`number`** - Numeric input
-- **`email`** - Email address input
-- **`url`** - URL input
-- **`textarea`** - Multi-line text input
-- **`select`** - Dropdown selection
-- **`checkbox`** - Checkbox input
-- **`toggle`** - Toggle switch
-- **`color`** - Color picker
-- **`file`** - File upload
-- **`named_map`** - Name-to-value map (settings only)
-
-Settings can also include **`disabled`** (boolean) to render a read-only field in the PluginAuth UI.
-
-#### Validation Options
+If your plugin reads a live heart rate (BPM) — from a wearable, a Bluetooth heart-rate monitor, or a third-party API — declare it as a heart-rate source:
 
 ```json
 {
-	"validation": {
-		"pattern": "^[a-zA-Z0-9]+$",
-		"min": 1,
-		"max": 100,
-		"minLength": 5,
-		"maxLength": 50
+	"config": {
+		"hasHeartrate": true
 	}
 }
 ```
 
-#### Select Options
+`config.hasHeartrate` is a boolean flag. When `true`, Lumia treats your plugin like the built-in HypeRate/Pulsoid integrations and shows the heart-rate **zone** Alerts UI (Pulse levels) for it instead of plain alerts.
+
+The flag is only the UI half. To feed the shared heart-rate system, call `updateHeartRate(bpm)` from your runtime whenever a new reading arrives:
+
+```js
+await this.lumia.updateHeartRate(bpm);
+```
+
+That single call drives the `{{heart_rate}}` overlay variable, the Pulse heart-rate zone alerts, calorie tracking, and Studio heart-rate light reactions — the same pipeline the native heart-rate integrations use. See `updateHeartRate` in the [API Reference](./api-reference.md).
+
+### TTS voice provider support
+
+If your plugin can synthesize speech (an ElevenLabs-style API, a local engine, etc.), declare it as a TTS voice provider so your voices appear in Lumia's **native** Text-to-Speech voice picker — everywhere native TTS runs (alerts, chatbox/event-list read-aloud, the `!tts` command, and TTS actions):
 
 ```json
 {
-	"key": "quality",
-	"label": "Stream Quality",
-	"type": "select",
-	"options": [
-		{ "label": "Low (480p)", "value": "480p" },
-		{ "label": "Medium (720p)", "value": "720p" },
-		{ "label": "High (1080p)", "value": "1080p" }
-	]
+	"config": {
+		"hasTtsVoices": true,
+		"ttsVoiceSource": { "label": "ElevenLabs" }
+	}
 }
 ```
 
-#### Named Map (`named_map`)
+`config.hasTtsVoices` is a boolean flag. `config.ttsVoiceSource.label` is the optional group label shown before your voices in the picker (defaults to your plugin name).
 
-Use `named_map` when users should define multiple named entries, each with a typed value.
+The flag is only the declaration. Implement two runtime hooks:
+
+- `ttsVoices(config?)` — return the voices Lumia should list: `[{ id, name, language?, previewUrl? }]`. Lumia calls this when your plugin loads; call `this.lumia.refreshTtsVoices()` to make Lumia re-pull after the user sets an API key or your list changes.
+- `synthesizeTts({ voiceId, message, volume? })` — render audio for the chosen voice and return `{ audio, mime }` (base64) or `{ audioUrl }` (a `data:` / `https:` URL). Lumia plays it through the native TTS pipeline (local speakers or the overlay).
+
+See `ttsVoices`, `synthesizeTts`, and `refreshTtsVoices` in the [API Reference](./api-reference.md).
+
+### Song request source support
+
+If your plugin fronts a music service or player (SoundCloud, Apple Music, a local player, …), declare it as a song-request source so it can act as the playback target for Lumia's native song-request system (the `!sr` command, queue, approvals, and overlay):
 
 ```json
 {
-	"key": "sounds",
-	"label": "Named Sounds",
-	"type": "named_map",
-	"valueType": "file",
-	"outputMode": "array"
+	"config": {
+		"hasSongRequests": true,
+		"songRequest": {
+			"label": "SoundCloud",
+			"supportsSearch": true,
+			"supportsSkip": true,
+			"supportsPause": true,
+			"supportsVolume": true,
+			"supportsQueue": true
+		}
+	}
 }
 ```
 
-Common `named_map` options:
+`config.hasSongRequests` is a boolean flag. `config.songRequest` carries the capability details, all optional: `label` defaults to your plugin name, and `supportsQueue: true` means your app owns the queue (Lumia hands off every approved request) while `false` means Lumia drives one track at a time.
 
-- `valueType`: row value type (`text`, `number`, `select`, `checkbox`/`switch`/`toggle`, `file`, `json`)
-- `valueField`: optional row editor config (placeholder, options, rows, etc.)
-- `nameKey` / `valueKey`: customize serialized keys
-- `outputMode`: `array` (default) or `object`/`map`
-- `objectValueMode`: for object output, choose `object` (default), `value`, or `path`
+The declaration is one half. Implement `resolveSongRequest` when your service can search its library (skip it for intake-only sources — Lumia then resolves metadata itself and matches your reports by title), plus the transport hooks you support (`playSongRequest`, `enqueueSongRequest`, `removeSongRequest`, `skipSongRequest`, …), and report playback back through the `lumia` bridge: `songRequestNowPlaying`, `songRequestEnded`, and `updateSongRequestQueue`. Plugins can also submit requests into the queue from any playback mode with `addSongRequest`. See the [API Reference](./api-reference.md).
+
+Settings support the same field types as action fields, plus three settings-only structured types: `named_map` (labeled name-to-value rows), `json` (raw JSON editor), and `roi` (region-of-interest coordinates). Settings also support `disabled: true` to render a field read-only in PluginAuth.
+
+Use `named_map` instead of a freeform `textarea` when users should define multiple named entries (for example `sound name -> file`, `feed name -> URL`).
+
+For all field types, properties, validation options, and examples see [Field Types Reference](./field-types-reference.md).
 
 ### Actions
 
@@ -665,6 +902,10 @@ To auto-refresh dynamic options when a user selects the action type, set `refres
 }
 ```
 
+`acceptedVariables` on actions is optional, but when used each key must be prefixed with your plugin id (for example, `myplugin_song_name`). Unprefixed keys are ignored by Lumia.
+
+Use action `acceptedVariables` for action-specific result data. Do not mirror one-off action payloads into global `config.variables` unless that value must persist outside the action result.
+
 ### Variable Functions
 
 Variable functions let plugins return values inline in templates (similar to `{{ai_prompt=...}}`).
@@ -705,169 +946,29 @@ Guidelines:
 
 Avoid excessive logging. High-frequency logs can quickly fill the user's Logs dashboard. Prefer concise logs and only emit details for errors or explicit user actions. Avoid per-plugin log wrappers unless they add real value.
 
-#### Action Field Types
+Action fields support: `text`, `datetime`, `email`, `url`, `number`, `textarea`, `color`, `select`, `checkbox`, `toggle`, `slider`, `file`, `media`. Note: `password`, `named_map`, `json`, and `roi` are not available in action fields.
 
-Action fields support the following input types:
+Key action-field behaviors:
 
-- **`text`** - Single-line text input. Supports variables when `allowVariables` is true.
-- **`email`** - Email address input with validation. Supports variables when `allowVariables` is true.
-- **`url`** - URL input with validation. Supports variables when `allowVariables` is true.
-- **`number`** - Numeric input with optional min/max constraints.
-- **`textarea`** - Multi-line text input. Supports variables when `allowVariables` is true and configurable rows.
-- **`color`** - Color picker that outputs hex color values (e.g., `#FF0000`).
-- **`select`** - Dropdown selection from predefined options.
-- **`checkbox`** - Boolean checkbox input.
-- **`switch`** - Toggle switch for boolean values.
-- **`slider`** - Numeric slider with min, max, and step values.
-- **`file`** - File path input with file browser dialog.
+- Set `allowVariables: true` to enable `{{variable}}` insertion on a field. When omitted, variables are disabled — including on `select` fields with `allowTyping`.
+- Set `allowTyping: true` on `select` to allow custom typed values alongside dropdown options.
+- Set `multiple: true` on `select` to allow multi-value selection (value becomes an array).
+- `allowTyping` and `multiple` can be combined on the same `select` field.
+- Set `visibleIf: { "key": "<otherFieldKey>", "equals": <value | [values]> }` to only show a field when another field of the same action holds that value (for example, show a `light` picker only when `target` is `"light"`). `hidden: true` never renders the field. Both are render-only: the field's value stays in the action payload.
 
-#### Field Configuration Examples
-
-**Text Input with Variables**
-
-```json
-{
-	"key": "username",
-	"label": "Username",
-	"type": "text",
-	"placeholder": "Enter username",
-	"helperText": "Supports variables like {{username}}"
-}
-```
-
-**Textarea with Custom Rows**
-
-```json
-{
-	"key": "message",
-	"label": "Message",
-	"type": "textarea",
-	"placeholder": "Enter your message",
-	"rows": 6,
-	"helperText": "Multi-line text with variable support"
-}
-```
-
-**Number with Constraints**
-
-```json
-{
-	"key": "volume",
-	"label": "Volume",
-	"type": "number",
-	"defaultValue": 50,
-	"min": 0,
-	"max": 100
-}
-```
-
-**Slider Input**
-
-```json
-{
-	"key": "brightness",
-	"label": "Brightness",
-	"type": "slider",
-	"defaultValue": 100,
-	"min": 0,
-	"max": 255,
-	"step": 5
-}
-```
-
-**Color Picker**
-
-```json
-{
-	"key": "backgroundColor",
-	"label": "Background Color",
-	"type": "color",
-	"defaultValue": "#000000",
-	"helperText": "Choose a background color"
-}
-```
-
-**Select Dropdown**
-
-```json
-{
-	"key": "mode",
-	"label": "Mode",
-	"type": "select",
-	"defaultValue": "normal",
-	"allowTyping": true,
-	"options": [
-		{ "label": "Normal", "value": "normal" },
-		{ "label": "Fast", "value": "fast" },
-		{ "label": "Slow", "value": "slow" }
-	]
-}
-```
-
-Set `allowTyping` to let users type custom values in addition to the provided options. The dropdown list still appears as suggestions.
-
-Set `multiple: true` on `select` fields to allow multi-select values. Use an array for `defaultValue` when `multiple` is enabled.
-
-`allowTyping` and `multiple` can be combined on the same `select` field to allow selecting known options while also adding custom entries.
-
-```json
-{
-	"key": "modes",
-	"label": "Modes",
-	"type": "select",
-	"multiple": true,
-	"defaultValue": ["normal", "fast"],
-	"options": [
-		{ "label": "Normal", "value": "normal" },
-		{ "label": "Fast", "value": "fast" },
-		{ "label": "Slow", "value": "slow" }
-	]
-}
-```
-
-Set `allowVariables: true` to enable template variables (e.g., `{{username}}`) for a specific action field. When omitted, variables are not enabled—even for `select` fields with `allowTyping`.
-
-**Checkbox**
-
-```json
-{
-	"key": "enableNotifications",
-	"label": "Enable Notifications",
-	"type": "checkbox",
-	"defaultValue": true
-}
-```
-
-**Switch Toggle**
-
-```json
-{
-	"key": "autoStart",
-	"label": "Auto Start",
-	"type": "switch",
-	"defaultValue": false,
-	"helperText": "Automatically start on load"
-}
-```
-
-**File Input**
-
-```json
-{
-	"key": "audioFile",
-	"label": "Audio File",
-	"type": "file",
-	"helperText": "Select an audio file to play"
-}
-```
+For full property lists and examples see [Field Types Reference](./field-types-reference.md).
 
 ### Variables
 
 Variables define data that your plugin provides to Lumia Stream:
 
-Do not prefix variable names with your plugin name. Lumia automatically namespaces them.
+Variable names in `config.variables` can be unprefixed. Lumia namespaces them internally.
 
-Global variable display text is resolved from your plugin translations (`config.translations`) using your plugin namespace. Lumia resolves `key` and `pluginid_key` automatically at runtime, so you only need to define one form.
+When you reference variables in action `acceptedVariables` or return them from `actions()` via `newlyPassedVariables`, keys must be fully prefixed with your plugin id (`<pluginId>_key`). Unprefixed keys are ignored.
+
+Global variable display text is resolved from your plugin translations (`config.translations`) using your plugin namespace.
+
+Best practice: keep `config.variables` minimal and durable. Reserve globals for long-lived state (for example totals, latest known status, profile metadata). For action outputs and request-specific values, use action `acceptedVariables` / `newlyPassedVariables` and alert `extraSettings` payloads instead of creating many global variables.
 
 ```json
 {
@@ -877,7 +978,6 @@ Global variable display text is resolved from your plugin translations (`config.
 				"name": "follower_count",
 				"system": true,
 				"origin": "twitch",
-				"allowedPlaces": ["chat", "overlay"],
 				"value": 0,
 				"example": "follower_count"
 			},
@@ -885,7 +985,6 @@ Global variable display text is resolved from your plugin translations (`config.
 				"name": "last_follower",
 				"system": true,
 				"origin": "twitch",
-				"allowedPlaces": ["chat", "overlay", "alert"],
 				"value": "",
 				"example": "last_follower"
 			}
@@ -939,6 +1038,7 @@ Use `variationConditions` when an alert can fire with multiple sub-types (for ex
 
 - **`type`** – One of the condition identifiers exposed by `LumiaVariationConditions` (see `lumia-types/src/alert.types.ts:6`). Examples: `EQUAL_SELECTION`, `GIFT_SUB_EQUAL`, `GREATER_NUMBER`, `RANDOM`.
 - **`description`** _(optional)_ – Helper text shown in the Lumia UI.
+- **`dynamicOptions`** _(optional, `EQUAL_SELECTION` only)_ – When `true`, Lumia shows dropdown suggestions but also allows typed custom values.
 - **`selections`** _(optional)_ – Only used with `EQUAL_SELECTION`; supplies the dropdown values the creator can pick from.
   - **`label`** – How the option appears in the Lumia UI.
   - **`value`** – The literal tier/value you expect to receive at runtime (compared against `dynamic.value`).
@@ -956,6 +1056,7 @@ Example manifest entry with variations:
 		{
 			"type": "EQUAL_SELECTION",
 			"description": "Tier level (compares against dynamic.value).",
+			"dynamicOptions": true,
 			"selections": [
 				{
 					"label": "Single gift",
@@ -984,15 +1085,15 @@ At runtime, trigger the alert with variation data in `dynamic` and alert variabl
 
 ```js
 await this.lumia.triggerAlert({
-    alert: "giftedMembership",
-    dynamic: {
-        value: "Tier2", // value compared by EQUAL_SELECTION
-    },
-    extraSettings: {
-        gifter: "StreamerFan42",
-        recipient: "LuckyViewer",
-        gift_count: 5,
-    },
+	alert: "giftedMembership",
+	dynamic: {
+		value: "Tier2", // value compared by EQUAL_SELECTION
+	},
+	extraSettings: {
+		gifter: "StreamerFan42",
+		recipient: "LuckyViewer",
+		gift_count: 5,
+	},
 });
 ```
 
@@ -1006,6 +1107,73 @@ Important:
 
 If you need multiple variation comparisons, trigger separate alerts with the appropriate `dynamic` payload for each event.
 
+#### Variation Generation
+
+Use variation generation when Lumia should build many alert variations from plugin-managed data instead of having the creator add them one by one.
+
+- **`variationGeneration`** _(optional)_ – Configures the modal shown before generation runs.
+  - **`title`** _(optional)_ – Modal title.
+  - **`description`** _(optional)_ – Helper text shown above the form.
+  - **`buttonLabel`** _(optional)_ – Label used for the alert-page button.
+  - **`generateLabel`** _(optional)_ – Label used for the modal submit button.
+  - **`fields`** _(optional)_ – Uses the same `PluginFormField[]` schema as other plugin forms, so you can declare checkboxes, inputs, selects, sliders, and other supported field types.
+
+Example manifest entry:
+
+```json
+{
+	"title": "Gift Event",
+	"key": "gift",
+	"defaultMessage": "{{username}} sent {{giftName}}",
+	"variationGeneration": {
+		"title": "Generate Gift Variations",
+		"description": "Create one variation for each supported gift.",
+		"buttonLabel": "Generate Gifts",
+		"generateLabel": "Generate",
+		"fields": [
+			{
+				"key": "minimumCost",
+				"label": "Minimum cost",
+				"type": "number",
+				"defaultValue": 1,
+				"min": 0
+			},
+			{
+				"key": "includeImages",
+				"label": "Include thumbnails",
+				"type": "checkbox",
+				"defaultValue": true
+			}
+		]
+	}
+}
+```
+
+When the creator clicks the button, Lumia calls your runtime `generateVariations()` method:
+
+```ts
+async generateVariations(config) {
+	const { alertKey, options, existingVariations } = config;
+	if (alertKey !== 'gift') return [];
+
+	return [
+		{
+			name: 'Rose',
+			conditionType: 'EQUAL_SELECTION',
+			condition: 'Rose',
+			image: 'https://example.com/rose.png',
+		},
+	];
+}
+```
+
+Guidelines:
+
+- Return only new variations; skip duplicates against `existingVariations`.
+- `condition` / `conditionType` should match the alert's `variationConditions`.
+- `image` is optional and becomes the variation thumbnail.
+- Lumia still does its own duplicate filtering before saving, but plugins should avoid returning duplicates themselves.
+
 #### Variation Payload Contract (Plugins)
 
 For plugin-triggered alerts, Lumia applies these runtime rules:
@@ -1018,17 +1186,17 @@ For plugin-triggered alerts, Lumia applies these runtime rules:
 
 Use these `dynamic` fields for each variation type:
 
-| Variation Condition Type | Dynamic Fields To Send |
-| --- | --- |
-| `EQUAL_NUMBER`, `EQUAL_SELECTION`, `EQUAL_STRING`, `GREATER_NUMBER`, `LESS_NUMBER` | `value` |
-| `EQUAL_CURRENCY_NUMBER`, `GREATER_CURRENCY_NUMBER` | `value`, `currency` |
-| `GIFT_SUB_EQUAL`, `GIFT_SUB_GREATER` | `giftAmount` |
-| `IS_GIFT` | `isGift` and/or `giftAmount` |
-| `SUBSCRIBED_MONTHS_EQUAL`, `SUBSCRIBED_MONTHS_GREATER` | `subMonths` |
-| `EQUAL_USERNAME` | `username` (or `value`) |
-| `EQUAL_USER_LEVEL` | `lumiauserlevels` |
-| `COUNT_IS_MULTIPLE_OF` | `total` (`previousTotal` optional for deterministic threshold-crossing behavior) |
-| `RANDOM` | no dynamic field required |
+| Variation Condition Type                                                           | Dynamic Fields To Send                                                           |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `EQUAL_NUMBER`, `EQUAL_SELECTION`, `EQUAL_STRING`, `GREATER_NUMBER`, `LESS_NUMBER` | `value`                                                                          |
+| `EQUAL_CURRENCY_NUMBER`, `GREATER_CURRENCY_NUMBER`                                 | `value`, `currency`                                                              |
+| `GIFT_SUB_EQUAL`, `GIFT_SUB_GREATER`                                               | `giftAmount`                                                                     |
+| `IS_GIFT`                                                                          | `isGift` and/or `giftAmount`                                                     |
+| `SUBSCRIBED_MONTHS_EQUAL`, `SUBSCRIBED_MONTHS_GREATER`                             | `subMonths`                                                                      |
+| `EQUAL_USERNAME`                                                                   | `username` (or `value`)                                                          |
+| `EQUAL_USER_LEVEL`                                                                 | `lumiauserlevels`                                                                |
+| `COUNT_IS_MULTIPLE_OF`                                                             | `total` (`previousTotal` optional for deterministic threshold-crossing behavior) |
+| `RANDOM`                                                                           | no dynamic field required                                                        |
 
 If no matching selection is found for the provided condition values (or no `dynamic` payload is supplied), Lumia falls back to the base alert configuration and `defaultMessage`.
 
@@ -1036,13 +1204,13 @@ To also show a plugin-triggered alert inside the Event List, opt in explicitly:
 
 ```js
 await this.lumia.triggerAlert({
-    alert: "giftedMembership",
-    showInEventList: true,
-    extraSettings: {
-        gifter: "StreamerFan42",
-        recipient: "LuckyViewer",
-        gift_count: 5,
-    },
+	alert: "giftedMembership",
+	showInEventList: true,
+	extraSettings: {
+		gifter: "StreamerFan42",
+		recipient: "LuckyViewer",
+		gift_count: 5,
+	},
 });
 ```
 
@@ -1171,7 +1339,6 @@ Here's a complete manifest for a hypothetical Discord integration plugin:
 				"name": "member_count",
 				"system": true,
 				"origin": "discord",
-				"allowedPlaces": ["chat", "overlay"],
 				"value": 0,
 				"example": "member_count"
 			},
@@ -1179,7 +1346,6 @@ Here's a complete manifest for a hypothetical Discord integration plugin:
 				"name": "online_count",
 				"system": true,
 				"origin": "discord",
-				"allowedPlaces": ["chat", "overlay"],
 				"value": 0,
 				"example": "online_count"
 			},
@@ -1187,7 +1353,6 @@ Here's a complete manifest for a hypothetical Discord integration plugin:
 				"name": "voice_count",
 				"system": true,
 				"origin": "discord",
-				"allowedPlaces": ["chat", "overlay"],
 				"value": 0,
 				"example": "voice_count"
 			},
@@ -1195,7 +1360,6 @@ Here's a complete manifest for a hypothetical Discord integration plugin:
 				"name": "last_message",
 				"system": true,
 				"origin": "discord",
-				"allowedPlaces": ["chat", "overlay", "alert"],
 				"value": "",
 				"example": "last_message"
 			},
@@ -1203,7 +1367,6 @@ Here's a complete manifest for a hypothetical Discord integration plugin:
 				"name": "last_user",
 				"system": true,
 				"origin": "discord",
-				"allowedPlaces": ["chat", "overlay", "alert"],
 				"value": "",
 				"example": "last_user"
 			}
@@ -1252,12 +1415,11 @@ The SDK includes manifest validation. Common validation errors:
 5. **Validation**: Use validation rules to prevent user errors
 6. **Documentation**: Include comprehensive descriptions and examples
 7. **Testing**: Test your manifest with the validation tools
-8. **Tutorials**: Provide clear `settings_tutorial` and `actions_tutorial` steps
+8. **Tutorials**: Provide detailed `settings_tutorial` and `actions_tutorial` guides — structured headings for the table of contents, language-tagged code fences, and `title="path"` fences for downloadable files (see the Tutorials section)
 9. **No Test Controls**: Avoid test-only settings and actions
-10. **Retry Discipline**: Use exponential backoff and stop rapid retry loops
+10. **Retry Discipline**: Implement a disconnect flow, use exponential backoff with a retry cap, mark the plugin disconnected when retries are exhausted, and pause polling until an explicit reconnect trigger
 11. **Minimal Logs**: Log errors and explicit user actions only
 
 ## Localization
 
-Use `config.translations` to provide plugin-localized strings.
-You can provide either a language-map object directly or a single `.json` file path that contains that language map.
+See [Plugin Translations](#plugin-translations) above for full `config.translations` documentation, including inline language maps, external `.json` file paths, supported language codes, and runtime key resolution.

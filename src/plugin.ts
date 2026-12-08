@@ -5,6 +5,7 @@ import {
   type PluginDisplayChatOptions,
   type PluginAuthValidationResponse,
   type PluginActionPayload,
+  type PluginActionResult,
   type PluginAIRequestOptions,
   type PluginAIResponse,
   type PluginAIModelsRequestOptions,
@@ -12,6 +13,9 @@ import {
   type PluginModCommandOption,
   type PluginModCommandPayload,
   type PluginChatterProfileUrlPayload,
+  type PluginCustomAuthDisplaySignalRequest,
+  type PluginCustomAuthDisplayCloseRequest,
+  type PluginKeylightChangeRequest,
 } from './types';
 
 /**
@@ -44,7 +48,7 @@ export abstract class Plugin {
    * Handle custom actions triggered from the UI or Lumia automations.
    */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  async actions(_config: { actions: PluginActionPayload[]; extraSettings?: Record<string, unknown> }): Promise<void> {}
+  async actions(_config: { actions: PluginActionPayload[]; extraSettings?: Record<string, unknown> }): Promise<PluginActionResult | void> {}
 
   /**
    * Optional AI prompt handler used when `config.hasAI` is enabled.
@@ -148,6 +152,11 @@ export abstract class Plugin {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async removeLight(_data: Record<string, any>): Promise<any> {
+    return null;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async searchPlugs(_query?: Record<string, any>): Promise<any> {
     return [];
   }
@@ -155,6 +164,36 @@ export abstract class Plugin {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async addPlug(_data: Record<string, any>): Promise<any> {
     return null;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async removePlug(_data: Record<string, any>): Promise<any> {
+    return null;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async searchKeylights(_query?: Record<string, any>): Promise<any> {
+    return [];
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async addKeylight(_data: Record<string, any>): Promise<any> {
+    return null;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async removeKeylight(_data: Record<string, any>): Promise<any> {
+    return null;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async onCustomAuthDisplaySignal(_config: PluginCustomAuthDisplaySignalRequest): Promise<any> {
+    return undefined;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async onCustomAuthDisplayClose(_config: PluginCustomAuthDisplayCloseRequest): Promise<void> {
+    return;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -177,6 +216,11 @@ export abstract class Plugin {
     state?: boolean;
     rawConfig?: any;
   }): Promise<void> {
+    return;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async onKeylightChange(_config: PluginKeylightChangeRequest): Promise<void> {
     return;
   }
 }

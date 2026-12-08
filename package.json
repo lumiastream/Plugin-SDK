@@ -1,6 +1,6 @@
 {
 	"name": "@lumiastream/plugin",
-	"version": "0.4.4",
+	"version": "1.0.0",
 	"description": "Official Lumia Stream Plugin SDK for building Lumia Stream plugins.",
 	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
@@ -16,11 +16,14 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.json",
 		"lint": "tsc --noEmit",
-		"package-docs": "node scripts/package-knowledge-pack.js && npm run sync:developer-docs",
+		"package-docs": "node scripts/package-knowledge-pack.js && npm run sync:developer-docs && npm run sync:skills",
 		"sync:developer-docs": "node scripts/sync-developer-docs.js",
+		"sync:skills": "node scripts/sync-skills.js",
+		"validate:skills": "node scripts/validate-skills.js",
+		"update:skills": "node scripts/update-skills.js",
 		"sync-cli-version": "node scripts/sync-cli-version.js",
 		"publish-cli": "node scripts/publish-cli.js",
-		"prepublishOnly": "npm run build && npm run sync-cli-version",
+		"prepublishOnly": "npm run build && npm run sync-cli-version && npm run sync:skills && npm run validate:skills && npm run package-docs",
 		"postpublish": "npm run publish-cli"
 	},
 	"exports": {
@@ -38,5 +41,13 @@
 	"devDependencies": {
 		"typescript": "^5.3.3"
 	},
-	"dependencies": {}
+	"dependencies": {},
+	"bugs": {
+		"url": "https://github.com/lumiastream/Plugin-SDK/issues"
+	},
+	"homepage": "https://github.com/lumiastream/Plugin-SDK#readme",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/lumiastream/Plugin-SDK.git"
+	}
 }

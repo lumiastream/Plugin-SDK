@@ -53,6 +53,11 @@ export interface PluginAlertVariationSelection {
 export interface PluginAlertVariationCondition {
 	type: string;
 	description?: string;
+	/**
+	 * When true (and `type` is `EQUAL_SELECTION`), Lumia allows custom typed values
+	 * in addition to the manifest-provided `selections`.
+	 */
+	dynamicOptions?: boolean;
 	selections?: PluginAlertVariationSelection[];
 }
 
@@ -65,12 +70,42 @@ export interface PluginAlertExtraOption {
 	max?: number;
 }
 
+export interface PluginGeneratedAlertVariation {
+	name: string;
+	condition?: string | number;
+	conditionType?: string;
+	conditionExtra?: string | number;
+	image?: string;
+	value?: {
+		linked?: string | [number, number, number] | { r: number; g: number; b: number };
+	};
+	tts?: {
+		on: boolean;
+	};
+	chatbot?: {
+		on: boolean;
+	};
+	on?: boolean;
+}
+
+export interface PluginAlertVariationGenerationConfig {
+	title?: string;
+	description?: string;
+	buttonLabel?: string;
+	generateLabel?: string;
+	fields?: PluginFormField[];
+}
+
 export interface PluginAlertDefinition {
 	title: string;
 	key: string;
+	/**
+	 * Variable keys available for this alert template scope.
+	 */
 	acceptedVariables?: string[];
 	defaultMessage?: string;
 	variationConditions?: PluginAlertVariationCondition[];
+	variationGeneration?: PluginAlertVariationGenerationConfig;
 }
 
 export interface PluginDependency {
@@ -92,13 +127,39 @@ export interface PluginBundleConfig {
 
 export type PluginNamedMapFieldType = "named_map";
 
-export type PluginNamedMapValueType =
+export type PluginBooleanFieldType = "switch" | "toggle";
+
+export type PluginCommonFieldType =
 	| "text"
+	| "datetime"
 	| "number"
 	| "select"
 	| "checkbox"
-	| "switch"
-	| "toggle"
+	| PluginBooleanFieldType
+	| "slider"
+	| "file"
+	| "email"
+	| "url"
+	| "textarea"
+	| "color";
+
+export type PluginSettingFieldType =
+	| PluginCommonFieldType
+	| "media"
+	| "password"
+	| "json"
+	| "roi"
+	| PluginNamedMapFieldType;
+
+export type PluginActionFieldType = PluginCommonFieldType | "media";
+
+export type PluginNamedMapValueType =
+	| "text"
+	| "datetime"
+	| "number"
+	| "select"
+	| "checkbox"
+	| PluginBooleanFieldType
 	| "file"
 	| "json";
 
@@ -113,22 +174,7 @@ export interface PluginNamedMapOption {
 }
 
 export interface PluginNamedMapValueFieldConfig {
-	type?:
-		| "text"
-		| "number"
-		| "select"
-		| "checkbox"
-		| "switch"
-		| "slider"
-		| "file"
-		| "password"
-		| "toggle"
-		| "textarea"
-		| "email"
-		| "url"
-		| "color"
-		| "json"
-		| "roi";
+	type?: Exclude<PluginSettingFieldType, PluginNamedMapFieldType>;
 	placeholder?: string;
 	helperText?: string;
 	required?: boolean;
@@ -148,22 +194,7 @@ export interface PluginNamedMapValueFieldConfig {
 export interface PluginSetting {
 	key: string;
 	label: string;
-	type:
-		| "text"
-		| "number"
-		| "select"
-		| "checkbox"
-		| "slider"
-		| "file"
-		| "password"
-		| "toggle"
-		| "textarea"
-		| "email"
-		| "url"
-		| "color"
-		| "json"
-		| "roi"
-		| PluginNamedMapFieldType;
+	type: PluginSettingFieldType;
 	placeholder?: string;
 	helperText?: string;
 	required?: boolean;
@@ -254,19 +285,7 @@ export interface PluginSettingGroupConfig {
 export interface PluginActionField {
 	key: string;
 	label: string;
-	type:
-		| "text"
-		| "number"
-		| "select"
-		| "checkbox"
-		| "switch"
-		| "slider"
-		| "file"
-		| "email"
-		| "url"
-		| "password"
-		| "textarea"
-		| "color";
+	type: PluginActionFieldType;
 	placeholder?: string;
 	helperText?: string;
 	required?: boolean;
@@ -289,6 +308,14 @@ export interface PluginActionField {
 	 * When true, this field can receive dynamic options from the plugin.
 	 */
 	dynamicOptions?: boolean;
+	/**
+	 * When true, the field is never rendered in the action editor.
+	 */
+	hidden?: boolean;
+	/**
+	 * Only render this field when another field of the same action holds the expected value.
+	 */
+	visibleIf?: PluginVisibleIfCondition;
 	validation?: {
 		min?: number;
 		max?: number;
@@ -306,6 +333,12 @@ export interface PluginActionDefinition {
 	label: string;
 	description?: string;
 	icon?: string;
+	/**
+	 * Variable keys that this action exposes for downstream actions/messages.
+	 * Must use your plugin prefix (e.g. "<pluginId>_song_name").
+	 * Unprefixed entries are ignored by Lumia.
+	 */
+	acceptedVariables?: string[];
 	/**
 	 * When true, the UI refreshes dynamic options when the action is selected.
 	 */
@@ -331,6 +364,20 @@ export interface PluginActionPayload {
 	variables?: Record<string, unknown>;
 	args?: unknown;
 	[key: string]: unknown;
+}
+
+export interface PluginActionResult {
+	/**
+	 * Variables returned from this action that should be merged into runtime extraSettings
+	 * and made available to subsequent actions in the same execution chain.
+	 * Keys must be prefixed with your plugin id (e.g. "<pluginId>_next_value").
+	 * Unprefixed keys are ignored by Lumia.
+	 */
+	newlyPassedVariables?: Record<string, unknown>;
+	/**
+	 * When true, Lumia stops processing the remaining actions in the current chain.
+	 */
+	shouldStop?: boolean;
 }
 
 export interface PluginVariableFunctionDefinition {
@@ -390,11 +437,167 @@ export interface PluginOAuthConfig {
 	tokenKeys?: PluginOAuthTokenKeys;
 }
 
+export interface PluginCustomAuthDisplayConfig {
+	/**
+	 * Relative file path to the custom auth HTML entry (from plugin root).
+	 */
+	entry: string;
+	/**
+	 * When true, PluginAuth opens the custom auth modal automatically.
+	 */
+	autoAutoOpen?: boolean;
+	/**
+	 * Optional button label shown in PluginAuth for opening the custom auth modal.
+	 */
+	authButtonLabel?: string;
+	/**
+	 * Modal title shown in PluginAuth.
+	 */
+	title: string;
+}
+
+export interface PluginCustomAuthDisplaySignalRequest {
+	type: string;
+	payload?: unknown;
+	settings?: Record<string, any>;
+	connection?: string;
+	sessionId?: string;
+	[key: string]: unknown;
+}
+
+export interface PluginCustomAuthDisplayCloseRequest {
+	reason?: string;
+	payload?: unknown;
+	settings?: Record<string, any>;
+	connection?: string;
+	sessionId?: string;
+	[key: string]: unknown;
+}
+
 export type PluginTranslationDictionary = Record<string, unknown>;
 
 export type PluginTranslationLanguageMap = Record<string, PluginTranslationDictionary | string>;
 
 export type PluginTranslations = PluginTranslationLanguageMap | string;
+
+/**
+ * A resolved track as understood by your plugin's music source. Return it from
+ * `resolveSongRequest`, and report it back through `songRequestNowPlaying` /
+ * `updateSongRequestQueue`. Lumia treats `id` as an opaque match key.
+ */
+export interface PluginSongRequestTrack {
+	id: string;
+	title: string;
+	artist?: string;
+	thumbnailUrl?: string;
+	url?: string;
+	durationSeconds?: number;
+	requesterUsername?: string;
+	requesterPlatform?: string;
+	/** When the request entered the queue (epoch ms). Set by Lumia on hand-off. */
+	requestedAt?: number;
+}
+
+/**
+ * Explicit resolve outcome for `resolveSongRequest`. You may also return a bare
+ * `PluginSongRequestTrack` (shorthand for resolved) or `null` (reject).
+ * `resolved: false` queues the request anyway, unresolved — for sources with
+ * partial or no search coverage (cloud catalogs, no search API). Optional
+ * `track` fields are metadata hints that override Lumia's own lookup.
+ */
+export interface PluginSongRequestResolveResult {
+	resolved: boolean;
+	track?: Partial<PluginSongRequestTrack>;
+}
+
+/** What Lumia hands your `resolveSongRequest` hook when a viewer requests a song. */
+export interface PluginSongRequestResolveRequest {
+	query: string;
+	requesterUsername?: string;
+	requesterPlatform?: string;
+}
+
+/** Submit a song request into Lumia's queue from your plugin (`lumia.addSongRequest`). */
+export interface PluginAddSongRequestOptions {
+	query: string;
+	requesterUsername?: string;
+}
+
+export interface PluginAddSongRequestResult {
+	accepted: boolean;
+	/** Rejection reason when `accepted` is false (queue full, disabled source, throttled, …). */
+	reason?: string;
+}
+
+/**
+ * Declares your plugin as a song-request source/player. Presence of this object
+ * (or `hasSongRequests: true`) makes the plugin selectable as the song-request
+ * mode. Capability flags let Lumia hide controls your source can't honor.
+ */
+export interface PluginSongRequestSourceConfig {
+	/** Label in the song-request mode picker. Defaults to the plugin name. */
+	label?: string;
+	/** Set false if your source only accepts URLs it recognizes, not free-text search. */
+	supportsSearch?: boolean;
+	supportsSkip?: boolean;
+	supportsPause?: boolean;
+	supportsVolume?: boolean;
+	/** True when your app owns the queue (Lumia hands off every request); false when Lumia drives one track at a time. */
+	supportsQueue?: boolean;
+}
+
+/** A voice your plugin can synthesize, surfaced in Lumia's native TTS voice picker. */
+export interface PluginTtsVoice {
+	/** Stable id passed back to your `synthesizeTts` hook as `voiceId`. Keep it stable across restarts. */
+	id: string;
+	/** Display name shown in the voice picker. */
+	name: string;
+	/** Optional BCP-47-style language tag (e.g. "en_US"). */
+	language?: string;
+	/** Optional preview-clip URL shown in the picker. */
+	previewUrl?: string;
+	/** Optional avatar/thumbnail URL shown next to the voice. */
+	imageUrl?: string;
+}
+
+/** What Lumia passes your `ttsVoices` hook. `refresh` is true when the user explicitly asked to re-pull. */
+export interface PluginTtsVoicesRequestOptions {
+	refresh?: boolean;
+}
+
+/** What Lumia hands your `synthesizeTts` hook when one of your voices is chosen. */
+export interface PluginTtsSynthesizeRequest {
+	/** The `id` of the `PluginTtsVoice` the user selected. */
+	voiceId: string;
+	/** Text to speak — already variable-resolved, emote/URL-stripped and length-capped by Lumia. */
+	message: string;
+	/** Requested output volume 0-100 (advisory; Lumia also applies its own playback gain). */
+	volume?: number;
+}
+
+/**
+ * Audio your `synthesizeTts` hook returns for Lumia to play. Provide either raw
+ * `audio` bytes (base64) with an optional `mime`, or a ready-to-play `audioUrl`
+ * (`data:` / `file://` / `https:`). Returning a bare string is treated as `audio`
+ * when it is base64, or as `audioUrl` when it looks like a URL.
+ */
+export interface PluginTtsSynthesizeResult {
+	audio?: string;
+	audioUrl?: string;
+	mime?: string;
+}
+
+/**
+ * Declares your plugin as a TTS voice provider. Presence of this object (or
+ * `hasTtsVoices: true`) makes the voices returned by your `ttsVoices` hook appear
+ * in Lumia's native TTS voice picker, so they work anywhere native TTS runs —
+ * alerts, chatbox/event-list read-aloud, the `!tts` command, and TTS actions.
+ * Lumia calls your `synthesizeTts` hook to render audio when a viewer triggers one.
+ */
+export interface PluginTtsVoiceSourceConfig {
+	/** Group label shown before your voices in the picker. Defaults to the plugin name. */
+	label?: string;
+}
 
 export interface PluginIntegrationConfig {
 	settings?: PluginSetting[];
@@ -422,9 +625,18 @@ export interface PluginIntegrationConfig {
 	variableFunctions?: PluginVariableFunctionDefinition[];
 	lights?: PluginLightsConfig;
 	plugs?: PluginPlugsConfig;
+	keylights?: PluginKeylightsConfig;
 	oauth?: PluginOAuthConfig;
+	custom_auth_display?: PluginCustomAuthDisplayConfig;
 	hasAI?: boolean;
 	hasChatbot?: boolean;
+	hasHeartrate?: boolean;
+	/** Declare the plugin as a song-request source. Prefer `songRequest` for capability details. */
+	hasSongRequests?: boolean;
+	songRequest?: PluginSongRequestSourceConfig;
+	/** Declare the plugin as a TTS voice provider. Prefer `ttsVoiceSource` for details. */
+	hasTtsVoices?: boolean;
+	ttsVoiceSource?: PluginTtsVoiceSourceConfig;
 	modcommandOptions?: PluginModCommandOption[];
 	[key: string]: any;
 }
@@ -502,6 +714,8 @@ export interface PluginAIModelsRequestOptions {
 	refresh?: boolean;
 }
 
+export type PluginIsolation = "shared" | "process";
+
 export interface PluginManifest {
 	id: string;
 	name: string;
@@ -527,6 +741,7 @@ export interface PluginManifest {
 	 * Alias for `bundle`.
 	 */
 	bundles?: PluginBundleConfig;
+	isolation?: PluginIsolation;
 	config: PluginIntegrationConfig;
 }
 
@@ -684,6 +899,14 @@ export interface PluginSharedNobleClient {
 export interface ILumiaAPI {
 	updateConnection: (state: boolean) => Promise<void>;
 	getConnectionState: () => boolean;
+	/**
+	 * Whether the user currently has a Lumia Stream Premium subscription.
+	 *
+	 * Informational only — Lumia does not block plugin API calls on this. Use it to tailor what your
+	 * plugin offers (hide a feature that depends on a premium-only Lumia capability, warn in your
+	 * settings UI, pick a different default) rather than assuming every host can do everything.
+	 */
+	isPremium: () => Promise<boolean>;
 	getSettings: () => Record<string, any>;
 	setSettings: (newSettings: Record<string, any>) => void;
 	updateSettings: (updates: Record<string, any>) => void;
@@ -722,6 +945,19 @@ export interface ILumiaAPI {
 	}) => Promise<boolean>;
 	setVariable: (name: string, value: any) => Promise<void>;
 	getVariable: (name: string) => Promise<any>;
+	updateHeartRate: (bpm: number) => Promise<void>;
+	/** Submit a song request into Lumia's queue from your plugin. */
+	addSongRequest: (params: PluginAddSongRequestOptions) => Promise<PluginAddSongRequestResult>;
+	/** Report the track your source just started playing, so Lumia's now-playing + variables update. */
+	songRequestNowPlaying: (track: PluginSongRequestTrack) => Promise<void>;
+	/** Report that a track finished playing. Lumia clears its now-playing and, when it drives your player track-by-track (`supportsQueue: false`), hands you the next queued track via `playSongRequest`. Pass the track id when known. */
+	songRequestEnded: (trackId?: string) => Promise<void>;
+	/** Report that a single request was removed on your side (denied/withdrawn in your app), so Lumia drops it from its queue too. `requesterUsername` disambiguates duplicate requests for the same track. */
+	songRequestRemoved: (params: { trackId: string; requesterUsername?: string }) => Promise<void>;
+	/** Report your source's current upcoming queue, so Lumia reconciles its own list. */
+	updateSongRequestQueue: (tracks: PluginSongRequestTrack[]) => Promise<void>;
+	/** Nudge Lumia to re-pull your `ttsVoices()` list — call after the user sets an API key or your voice list changes. */
+	refreshTtsVoices: () => Promise<void>;
 	callCommand: (name: string, variableValues?: any) => Promise<any>;
 	triggerAlert: (params: PluginTriggerAlertOptions) => Promise<boolean>;
 	displayChat: (params: PluginDisplayChatOptions) => void;
@@ -739,6 +975,8 @@ export interface ILumiaAPI {
 		message: string;
 		voice?: string;
 		volume?: number;
+		/** Percentage of the voice's normal talking speed, 20-200. Defaults to 100. */
+		speed?: number;
 	}) => Promise<boolean>;
 	writeFile: (params: {
 		path: string;
@@ -749,14 +987,33 @@ export interface ILumiaAPI {
 	readFile: (path: string) => Promise<string | boolean>;
 	getAllCommands: (params?: { onlyOn?: boolean }) => Promise<any>;
 	sendColor: (params: {
-		lights?: string[];
+		lights?: Array<{ id: string | number; type: string } | string>;
 		color: string | any;
 		power?: boolean;
 		brightness?: number;
 		transition?: number;
 	}) => Promise<boolean>;
-	getLights: () => Promise<any>;
-	showToast: (params: { message: string; time?: number }) => Promise<boolean>;
+	getLights: () => Promise<
+		Array<{ id: string | number; name?: string; alias?: string; type: string }>
+	>;
+	showToast: (params: {
+		message: string;
+		time?: number;
+		type?: "info" | "success" | "warning" | "warn" | "error";
+	}) => Promise<boolean>;
+	/**
+	 * Open a SweetAlert input prompt.
+	 * Returns { value } on confirm or null if cancelled/failed.
+	 */
+	prompt: (params: {
+		title?: string;
+		message?: string;
+		inputLabel?: string;
+		inputPlaceholder?: string;
+		confirmLabel?: string;
+		showCancelButton?: boolean;
+		inputType?: "text" | "password";
+	}) => Promise<{ value: string } | null>;
 	log: (
 		params:
 			| {
@@ -829,7 +1086,7 @@ export interface PluginRuntime {
 	actions?(config: {
 		actions: PluginActionPayload[];
 		extraSettings?: Record<string, unknown>;
-	}): Promise<void>;
+	}): Promise<PluginActionResult | void> | PluginActionResult | void;
 	variableFunction?(
 		config: PluginVariableFunctionContext,
 	): Promise<string | PluginVariableFunctionResult | undefined>;
@@ -843,11 +1100,28 @@ export interface PluginRuntime {
 		values?: Record<string, any>;
 		settings?: Record<string, any>;
 	}): Promise<void>;
+	generateVariations?(config: {
+		alertKey: string;
+		options?: Record<string, any>;
+		existingVariations?: Array<{
+			name?: string;
+			condition?: string | number;
+			conditionType?: string;
+			conditionExtra?: string | number;
+		}>;
+	}): Promise<PluginGeneratedAlertVariation[] | void> | PluginGeneratedAlertVariation[] | void;
 	searchLights?(config?: Record<string, any>): Promise<any>;
 	searchThemes?(config?: Record<string, any>): Promise<any>;
 	addLight?(config: Record<string, any>): Promise<any>;
+	removeLight?(config: Record<string, any>): Promise<any>;
 	searchPlugs?(config?: Record<string, any>): Promise<any>;
 	addPlug?(config: Record<string, any>): Promise<any>;
+	removePlug?(config: Record<string, any>): Promise<any>;
+	searchKeylights?(config?: Record<string, any>): Promise<any>;
+	addKeylight?(config: Record<string, any>): Promise<any>;
+	removeKeylight?(config: Record<string, any>): Promise<any>;
+	onCustomAuthDisplaySignal?(config: PluginCustomAuthDisplaySignalRequest): Promise<any>;
+	onCustomAuthDisplayClose?(config: PluginCustomAuthDisplayCloseRequest): Promise<void> | void;
 	onLightChange?(config: {
 		brand: string;
 		lights: PluginLight[];
@@ -863,6 +1137,28 @@ export interface PluginRuntime {
 		state?: boolean;
 		rawConfig?: any;
 	}): Promise<void>;
+	onKeylightChange?(config: PluginKeylightChangeRequest): Promise<void>;
+	resolveSongRequest?(
+		request: PluginSongRequestResolveRequest,
+	): Promise<PluginSongRequestTrack | PluginSongRequestResolveResult | null | void> | PluginSongRequestTrack | PluginSongRequestResolveResult | null | void;
+	enqueueSongRequest?(track: PluginSongRequestTrack): Promise<void> | void;
+	removeSongRequest?(track: PluginSongRequestTrack): Promise<void> | void;
+	playSongRequest?(track: PluginSongRequestTrack): Promise<void> | void;
+	skipSongRequest?(): Promise<void> | void;
+	pauseSongRequest?(): Promise<void> | void;
+	resumeSongRequest?(): Promise<void> | void;
+	setSongRequestVolume?(volume: number): Promise<void> | void;
+	clearSongRequestQueue?(): Promise<void> | void;
+	ttsVoices?(
+		config?: PluginTtsVoicesRequestOptions,
+	):
+		| Promise<PluginTtsVoice[] | { voices?: PluginTtsVoice[] } | void>
+		| PluginTtsVoice[]
+		| { voices?: PluginTtsVoice[] }
+		| void;
+	synthesizeTts?(
+		request: PluginTtsSynthesizeRequest,
+	): Promise<PluginTtsSynthesizeResult | string | void> | PluginTtsSynthesizeResult | string | void;
 	settings: Record<string, any>;
 	onsettingsupdate?(
 		settings: Record<string, any>,
@@ -876,22 +1172,7 @@ export interface PluginRuntime {
 export interface PluginFormField {
 	key: string;
 	label: string;
-	type:
-		| "text"
-		| "password"
-		| "number"
-		| "email"
-		| "url"
-		| "textarea"
-		| "select"
-		| "checkbox"
-		| "toggle"
-		| "color"
-		| "slider"
-		| "file"
-		| "json"
-		| "roi"
-		| PluginNamedMapFieldType;
+	type: PluginSettingFieldType;
 	placeholder?: string;
 	helperText?: string;
 	required?: boolean;
@@ -998,6 +1279,26 @@ export interface PluginPlugsConfig {
 	manualAdd?: PluginPlugManualAddConfig;
 	displayFields?: PluginPlugDisplayField[];
 	emptyStateText?: string;
+}
+
+/** Key lights share the plug auth UI (search / manual add / selection) but carry brightness and colour temperature. */
+export type PluginKeylightsConfig = PluginPlugsConfig;
+
+export interface PluginKeylightState {
+	on?: boolean;
+	/** 0-100 */
+	brightness?: number;
+	/** Kelvin */
+	temperature?: number;
+}
+
+export interface PluginKeylightChangeRequest {
+	brand: string;
+	keylights: any[];
+	/** Same list as `keylights`; kept so plug and key light handlers can share code. */
+	devices: any[];
+	state: PluginKeylightState;
+	rawConfig?: any;
 }
 
 export interface PluginAuthConfig {
