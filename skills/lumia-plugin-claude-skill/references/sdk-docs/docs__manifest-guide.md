@@ -764,8 +764,11 @@ Allowed values are:
 - `remove-vip`
 - `add-moderator`
 - `remove-moderator`
+- `profile`
 
 When declared, Lumia routes these commands to `modCommand(type, value)` in your plugin runtime.
+
+`profile` is the exception: it makes chatter names in the Dashboard Chatbox clickable. Lumia calls `chatterProfileUrl({ username, displayname, userId, platform, extraSettings })` and opens the URL you return (a string, or an object with `url`, `profileUrl`, `href` or `link`). The old `config.hasChatterProfileUrl` flag is no longer supported.
 
 ### Heart rate source support
 

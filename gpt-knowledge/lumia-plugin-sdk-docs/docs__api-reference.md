@@ -34,6 +34,7 @@ Store any dependencies, initialise locals, and always pass the parameters to the
 - **`skipSongRequest()` / `pauseSongRequest()` / `resumeSongRequest()` / `setSongRequestVolume(volume)` / `clearSongRequestQueue()`** – optional transport hooks Lumia forwards from its dashboard, overlay, and chat song commands when your plugin is the active song-request source. Declare only the capabilities you support via `config.songRequest` (see the [Manifest Guide](./manifest-guide.md)).
 - **`chatbot(config): Promise<boolean | void> | boolean | void`** – optional native chatbot handler. Enabled by declaring `config.hasChatbot` in the manifest.
 - **`modCommand(type, value): Promise<boolean | void> | boolean | void`** – optional moderation handler. Enabled by declaring `config.modcommandOptions` in the manifest.
+- **`chatterProfileUrl(value): Promise<string | { url?, profileUrl?, href?, link? } | void>`** – optional: return a chatter's profile URL so their name in the Dashboard Chatbox becomes a link. Enabled by adding `"profile"` to `config.modcommandOptions`.
 - **`searchLights(config?): Promise<any>`** – optional discovery hook for lights plugins. Return a list of devices for the auth UI.
 - **`addLight(config): Promise<any>`** – optional manual-add hook for lights plugins. Return the updated list.
 - **`removeLight(config): Promise<any>`** – optional manual-remove hook for lights plugins. Return the updated list.
@@ -440,6 +441,6 @@ When `hasChatbot` is enabled, Lumia routes chatbot messages for that platform to
 }
 ```
 
-When declared, Lumia routes matching mod actions to your plugin by calling `modCommand(type, value)`.
+When declared, Lumia routes matching mod actions to your plugin by calling `modCommand(type, value)`. Including `"profile"` instead enables `chatterProfileUrl(value)` for clickable chatter names.
 
 Additional types such as `PluginManifest`, `PluginContext`, `PluginActionsConfig`, `PluginAuthConfig`, `PluginOAuthConfig`, and the error classes `PluginError`, `PluginSecurityError`, and `PluginInstallError` are exported from the SDK entry point for convenience.
