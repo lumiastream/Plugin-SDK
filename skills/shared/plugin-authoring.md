@@ -5,7 +5,7 @@ Single source for `gpt-knowledge/gpt-instructions`, the Codex and Claude skills,
 - Each `##` section declares its outputs on the next line: `gpt` = GPT instructions, `core` = both skills and the GPT rules file, `skill` = both skills only.
 - Lines between the `detail` and `/detail` markers are left out of the GPT instructions (limit 8,000 chars; the build fails above 7,500).
 - `{{auditCommand}}` is filled per skill.
-- ChatGPT plugin: `npm run build:chatgpt-plugin` packages the GPT instructions and knowledge pack as a ChatGPT plugin ZIP.
+- ChatGPT plugin: `npm run build:chatgpt-plugin` builds the Lumia Stream ChatGPT plugin from the GPT instructions and knowledge pack.
 
 ## Role
 <!-- targets: gpt -->

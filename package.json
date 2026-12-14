@@ -40,9 +40,9 @@
 		"LICENSE"
 	],
 	"devDependencies": {
+		"@lumiastream/lumia-types": "^4.5.5",
 		"typescript": "^5.3.3"
 	},
-	"dependencies": {},
 	"bugs": {
 		"url": "https://github.com/lumiastream/Plugin-SDK/issues"
 	},
