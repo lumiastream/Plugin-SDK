@@ -1,0 +1,36 @@
+{
+	"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+	"name": "lumia-plugin-builder",
+	"description": "Plan, build, validate and package Lumia Stream plugins with the official Lumia Plugin SDK documentation and examples.",
+	"author": {
+		"name": "Lumia Stream",
+		"url": "https://lumiastream.com"
+	},
+	"homepage": "https://dev.lumiastream.com/docs/plugin-sdk/overview",
+	"repository": "https://github.com/lumiastream/Plugin-SDK",
+	"keywords": ["lumia stream", "plugin", "sdk", "streaming", "manifest", "javascript"],
+	"extensions": {
+		"com.openai": {
+			"interface": {
+				"displayName": "Lumia Plugin Builder",
+				"shortDescription": "Build Lumia Stream plugins",
+				"longDescription": "Plan, build, validate and package Lumia Stream plugins (manifest.json + main.js, shipped as .lumiaplugin). Answers follow the Lumia Plugin SDK docs, the manifest capability contracts and complete working example plugins.",
+				"developerName": "Lumia Stream",
+				"capabilities": [
+					"Design manifest.json files that match the Lumia Plugin SDK schema",
+					"Write plugin code with the hooks each declared capability needs",
+					"Review plugins for common pitfalls before packaging"
+				],
+				"websiteURL": "https://lumiastream.com",
+				"supportURL": "https://dev.lumiastream.com/docs/plugin-sdk/overview",
+				"defaultPrompt": [
+					"Build a plugin that polls an API every minute and triggers an alert when a value changes",
+					"Write a manifest.json for a plugin with a chatbot and two actions",
+					"Review my plugin and tell me which hooks are missing"
+				],
+				"composerIcon": "./assets/logo.png",
+				"logo": "./assets/logo.png"
+			}
+		}
+	}
+}

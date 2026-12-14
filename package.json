@@ -17,6 +17,7 @@
 		"build": "tsc -p tsconfig.json",
 		"lint": "tsc --noEmit",
 		"package-docs": "node scripts/package-knowledge-pack.js && npm run sync:developer-docs && npm run sync:skills",
+		"build:chatgpt-plugin": "node scripts/build-chatgpt-plugin.js",
 		"sync:developer-docs": "node scripts/sync-developer-docs.js",
 		"sync:skills": "node scripts/sync-skills.js",
 		"validate:skills": "node scripts/validate-skills.js",
