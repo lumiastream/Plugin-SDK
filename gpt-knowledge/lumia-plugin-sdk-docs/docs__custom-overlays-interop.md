@@ -104,5 +104,5 @@ Before implementing, define:
 
 ## References
 
-- Overlay docs: https://dev.lumiastream.com/docs/custom-overlays/custom-overlays-documentation
+- Overlay docs: https://docs.lumiastream.com/custom-overlays/custom-overlays-documentation
 - Overlay assistant: the **AI Assistant** button in the custom overlay editor
