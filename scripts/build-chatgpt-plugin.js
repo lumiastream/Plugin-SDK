@@ -36,6 +36,9 @@ const skills = [
 	},
 ];
 
+const CODE_FENCE = "`".repeat(4);
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 function listFiles(dir) {
 	return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 		if (entry.name.startsWith(".") || entry.name === "_category_.json") return [];
@@ -55,23 +58,30 @@ fs.cpSync(path.join(pluginSource, "assets"), path.join(pluginOut, "assets"), { r
 for (const skill of skills) {
 	const instructionsPath = path.resolve(skill.docsDir, skill.instructions);
 	const skillDir = path.join(pluginOut, "skills", skill.name);
-	const references = listFiles(skill.docsDir)
+	const sources = listFiles(skill.docsDir)
 		.filter((file) => file !== instructionsPath)
 		.map((file) => path.relative(skill.docsDir, file))
 		.sort();
+	// ChatGPT's skill reader fails on any reference that is not Markdown ("failed to read skill resource").
+	const renamed = sources.filter((file) => !file.endsWith(".md"));
+	const useShippedNames = (text) =>
+		renamed.reduce((result, file) => result.replace(new RegExp(`${escapeRegExp(file)}(?!\\.md)`, "g"), `${file}.md`), text);
+	const references = sources.map((file) => (renamed.includes(file) ? `${file}.md` : file));
 
-	for (const file of references) {
-		const content = fs.readFileSync(path.join(skill.docsDir, file), "utf8");
-		const mentions = findPrivateExampleMentions(content);
+	for (const file of sources) {
+		const source = fs.readFileSync(path.join(skill.docsDir, file), "utf8");
+		const mentions = findPrivateExampleMentions(source);
 		if (mentions.length) {
 			throw new Error(`${skill.name}/${file} mentions private examples: ${mentions.join(", ")}`);
 		}
-		const target = path.join(skillDir, "references", file);
+		const isRenamed = renamed.includes(file);
+		const content = isRenamed ? `# ${file}\n\n${CODE_FENCE}ts\n${source.trim()}\n${CODE_FENCE}\n` : useShippedNames(source);
+		const target = path.join(skillDir, "references", isRenamed ? `${file}.md` : file);
 		fs.mkdirSync(path.dirname(target), { recursive: true });
 		fs.writeFileSync(target, content);
 	}
 
-	const body = fs.readFileSync(instructionsPath, "utf8").trim();
+	const body = useShippedNames(fs.readFileSync(instructionsPath, "utf8").trim());
 	const referenceList = references.map((file) => `- [${file}](./references/${file})`).join("\n");
 	const skillMd = [
 		"---",
