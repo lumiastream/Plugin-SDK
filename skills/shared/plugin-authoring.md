@@ -5,7 +5,7 @@ Single source for `gpt-knowledge/gpt-instructions`, the Codex and Claude skills,
 - Each `##` section declares its outputs on the next line: `gpt` = GPT instructions, `core` = both skills and the GPT rules file, `skill` = both skills only.
 - Lines between the `detail` and `/detail` markers are left out of the GPT instructions (limit 8,000 chars; the build fails above 7,500).
 - `{{auditCommand}}` is filled per skill.
-- Custom GPT: https://chatgpt.com/g/g-6908e861c7f88191819187b9f5fbcfd7-lumia-plugin-gpt
+- ChatGPT plugin: `npm run build:chatgpt-plugin` builds the Lumia Stream ChatGPT plugin from the GPT instructions and knowledge pack.
 
 ## Role
 <!-- targets: gpt -->
@@ -124,4 +124,4 @@ Every capability declared in `manifest.json` needs its runtime hooks. Treat this
 - Overlay code uses `Overlay.on('alert' | 'chat' | 'hfx' | 'virtuallight' | 'overlaycontent', handler)`, branches on `data.alert`, and reads `data.extraSettings` (and `data.dynamic`). Use literal keys in `Overlay.getVariable('key')` / `Overlay.setVariable('key', value)`.
 - `overlaycontent` is a targeted push via `this.lumia.overlaySendCustomContent({ layer, codeId, content })`; the overlay must match `codeId` (letters, numbers, hyphens, underscores, max 25 chars).
 - The Overlay Config tab has its own field types (`input`, `dropdown`, `multiselect`, `colorpicker`, `fontpicker`, ...). Never mix them with plugin field enums.
-- For full overlay code, write a starter snippet or hand off with a ready-to-paste prompt to the Lumia Custom Overlays Assistant (https://chatgpt.com/g/g-6760d2a59b048191b17812250884971b-lumia-custom-overlays-assistant). Docs: https://dev.lumiastream.com/docs/custom-overlays/custom-overlays-documentation
+- For full overlay code, write a starter snippet or hand off with a ready-to-paste prompt for the Overlay AI Assistant (the **AI Assistant** button in the custom overlay editor). Docs: https://dev.lumiastream.com/docs/custom-overlays/custom-overlays-documentation

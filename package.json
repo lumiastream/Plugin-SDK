@@ -17,6 +17,8 @@
 		"build": "tsc -p tsconfig.json",
 		"lint": "tsc --noEmit",
 		"package-docs": "node scripts/package-knowledge-pack.js && npm run sync:developer-docs && npm run sync:skills",
+		"build:chatgpt-plugin": "node scripts/build-chatgpt-plugin.js",
+		"sync:chatgpt-plugin": "npm run build:chatgpt-plugin && mkdir -p ../Developer-Docs/static/downloads && cp chatgpt-plugin/dist/lumia-stream-chatgpt-plugin.zip ../Developer-Docs/static/downloads/",
 		"sync:developer-docs": "node scripts/sync-developer-docs.js",
 		"sync:skills": "node scripts/sync-skills.js",
 		"validate:skills": "node scripts/validate-skills.js",
@@ -39,9 +41,9 @@
 		"LICENSE"
 	],
 	"devDependencies": {
+		"@lumiastream/lumia-types": "^4.5.6",
 		"typescript": "^5.3.3"
 	},
-	"dependencies": {},
 	"bugs": {
 		"url": "https://github.com/lumiastream/Plugin-SDK/issues"
 	},

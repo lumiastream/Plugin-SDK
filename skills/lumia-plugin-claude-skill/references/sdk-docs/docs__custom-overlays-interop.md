@@ -105,4 +105,4 @@ Before implementing, define:
 ## References
 
 - Overlay docs: https://dev.lumiastream.com/docs/custom-overlays/custom-overlays-documentation
-- Overlay assistant: https://chatgpt.com/g/g-6760d2a59b048191b17812250884971b-lumia-custom-overlays-assistant
+- Overlay assistant: the **AI Assistant** button in the custom overlay editor
